@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f3864">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Unggah Form Sarwa</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:Arial,Helvetica,sans-serif;font-size:16px;margin:0;color:#222;background:#f4f6fa}
+  header{background:#1f3864;color:#fff;padding:14px 16px;font-size:18px;font-weight:bold}
+  main{padding:14px 16px 40px 16px;max-width:760px;margin:0 auto}
+  label{display:block;font-weight:bold;margin:10px 0 4px 0}
+  input[type=password],input[type=text]{width:100%;padding:12px;font-size:16px;border:1px solid #bbb;border-radius:8px}
+  .pilih{display:flex;gap:10px;margin:14px 0}
+  .pilih button{flex:1;padding:16px 8px;font-size:16px}
+  button{background:#1f3864;color:#fff;border:0;border-radius:10px;padding:14px;font-size:16px;cursor:pointer}
+  button.lain{background:#fff;color:#1f3864;border:2px solid #1f3864}
+  button.merah{background:#c62828}
+  button[disabled]{background:#999;border-color:#999;color:#fff}
+  #kirim{width:100%;margin-top:10px}
+  ul#daftar{list-style:none;padding:0;margin:10px 0}
+  ul#daftar li{background:#fff;border:1px solid #d5d9e2;border-radius:8px;padding:10px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
+  ul#daftar li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  ul#daftar li button{padding:6px 10px;font-size:13px;background:#eee;color:#333}
+  .item{background:#fff;border:1px solid #d0d0d0;border-radius:8px;padding:12px;margin-top:10px;font-size:15px}
+  .ok{border-left:6px solid #2e7d32}.warn{border-left:6px solid #f9a825}.err{border-left:6px solid #c62828}
+  .small{font-size:13px;color:#555}
+  ul.krit{margin:6px 0 8px 0;padding-left:20px}
+  .aksi{display:flex;gap:10px;margin-top:8px}.aksi button{flex:1}
+  .hdr{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:14px;margin:6px 0 10px 0}
+  .hdr b{color:#1f3864}
+  .tabel{overflow-x:auto;border:1px solid #cfd5e3;border-radius:6px}
+  table{border-collapse:collapse;width:100%;font-size:13px;min-width:640px}
+  th{background:#1f3864;color:#fff;padding:6px;text-align:left;position:sticky;top:0}
+  td{padding:6px;border-top:1px solid #e3e7ef;vertical-align:top}
+  tr.s-ok td{background:#f1f9f1}
+  tr.s-cek td{background:#fff6e0}
+  tr.s-salah td{background:#fde7e7}
+  td.n{text-align:right;white-space:nowrap}
+  .lencana{display:inline-block;padding:2px 8px;border-radius:10px;color:#fff;font-size:12px;font-weight:bold}
+  .card{background:#fff;border:1px solid #d5d9e2;border-radius:8px;padding:12px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<header>Unggah Form Sarwa</header>
+<main>
+  <div class="card" id="kartuAtur">
+    <label for="api">Alamat server (URL aplikasi web Apps Script)</label>
+    <input type="text" id="api" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+    <label for="pin">Kode akses</label>
+    <input type="password" id="pin" placeholder="Masukkan kode akses" autocomplete="off">
+    <div class="aksi"><button class="lain" onclick="tesSambungan()">Tes sambungan</button><button onclick="simpanAtur()">Simpan</button></div>
+    <div id="infoAtur" class="small" style="margin-top:6px"></div>
+  </div>
+  <div class="small" style="text-align:right;margin-top:6px"><a href="#" onclick="document.getElementById('kartuAtur').style.display='block';return false;">Ubah alamat server / kode akses</a></div>
+  <div class="pilih">
+    <button class="lain" onclick="document.getElementById('kamera').click()">&#128247; Ambil foto</button>
+    <button class="lain" onclick="document.getElementById('galeri').click()">&#128193; Galeri / dokumen</button>
+  </div>
+  <input type="file" id="kamera" accept="image/*" capture="environment" style="display:none">
+  <input type="file" id="galeri" accept="image/*,application/pdf,.pdf,.json,.heic,.heif" multiple style="display:none">
+
+  <ul id="daftar"></ul>
+  <button id="kirim" onclick="jalankan()">Kirim dan baca</button>
+  <div id="log"></div>
+</main>
+
+<script>
+var terpilih=[];
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+
+/* HTML tabel hasil untuk satu form (fungsi murni, mudah diuji) */
+function htmlHasil(x){
+  var hd=x.header||{};
+  var warna={'OK':'s-ok','KODE TIDAK ADA di bagan':'s-salah','KODE KOSONG':'s-salah'};
+  var badge=hd.jenis==='RETUR'?'#2e7d32':(hd.jenis==='PENGELUARAN'?'#c62828':'#777');
+  var t='<div class="hdr">'
+    +'<b>ID</b><span>'+esc(x.id)+'</span>'
+    +'<b>Jenis</b><span><span class="lencana" style="background:'+badge+'">'+esc(hd.jenis||'belum jelas')+'</span></span>'
+    +'<b>Tanggal</b><span>'+esc(hd.tanggalTampil||'-')+'</span>'
+    +'<b>No. surat</b><span>'+esc(hd.nomorSurat||'-')+'</span>'
+    +'<b>SPK di form</b><span>'+esc(hd.noSpkForm||'-')+'</span>'
+    +'<b>SPK terdaftar</b><span>'+(hd.spk?esc(hd.spk)+' &mdash; '+esc(hd.judulSpk)+(hd.spkPasti?'':' <i>(perkiraan, belum pasti)</i>'):'<i>tidak ditemukan di DATA SPK</i>')+'</span>'
+    +'<b>Pekerjaan</b><span>'+esc(hd.pekerjaan||'-')+'</span></div>';
+  t+='<div class="tabel"><table><tr><th>No</th><th>Kode</th><th>Nama di form</th><th>Nama material (KODE MATERIAL SARWA)</th><th>Qty</th><th>Sat</th><th>Status</th></tr>';
+  (x.items||[]).forEach(function(it){
+    var kls=warna[it.status]||'s-cek';
+    t+='<tr class="'+kls+'"><td class="n">'+esc(it.no)+'</td><td>'+esc(it.kode)+'</td><td>'+esc(it.nama)+'</td><td>'+(it.namaBagan?esc(it.namaBagan):'<i>-</i>')+'</td><td class="n">'+esc(it.qty)+'</td><td>'+esc(it.satuan)+'</td><td>'+esc(it.status)+(it.saran?'<br><span class="small">'+esc(it.saran)+'</span>':'')+'</td></tr>';
+  });
+  t+='</table></div>';
+  var ok=(x.items||[]).filter(function(i){return i.status==='OK';}).length;
+  t+='<div class="small" style="margin-top:6px">'+ok+' dari '+(x.items||[]).length+' baris OK, '+x.perluDicek+' perlu dicek.'+(x.catatan?' Catatan: '+esc(x.catatan):'')+'</div>';
+  return t;
+}
+
+function tambahFile(list){ for(var i=0;i<list.length;i++) terpilih.push(list[i]); gambarDaftar(); }
+function gambarDaftar(){
+  var u=document.getElementById('daftar'); u.innerHTML='';
+  terpilih.forEach(function(f,i){
+    var li=document.createElement('li');
+    li.innerHTML='<span>'+esc(f.name||('foto '+(i+1)))+' ('+Math.round(f.size/1024)+' KB)</span>';
+    var b=document.createElement('button'); b.textContent='Hapus'; b.onclick=function(){ terpilih.splice(i,1); gambarDaftar(); };
+    li.appendChild(b); u.appendChild(li);
+  });
+}
+document.getElementById('kamera').addEventListener('change',function(e){ tambahFile(e.target.files); e.target.value=''; });
+document.getElementById('galeri').addEventListener('change',function(e){ tambahFile(e.target.files); e.target.value=''; });
+
+function tambah(kelas,html){ var d=document.createElement('div'); d.className='item '+kelas; d.innerHTML=html; document.getElementById('log').appendChild(d); return d; }
+function bacaDataUrl(file){ return new Promise(function(res,rej){ var fr=new FileReader(); fr.onload=function(e){res(e.target.result);}; fr.onerror=function(){rej(new Error('File tidak bisa dibaca'));}; fr.readAsDataURL(file); }); }
+function bacaTeks(file){ return new Promise(function(res,rej){ var fr=new FileReader(); fr.onload=function(e){res(e.target.result);}; fr.onerror=function(){rej(new Error('File tidak bisa dibaca'));}; fr.readAsText(file); }); }
+function muatGambar(url){ return new Promise(function(res,rej){ var im=new Image(); im.onload=function(){res(im);}; im.onerror=function(){rej(new Error('Gambar tidak bisa dibuka'));}; im.src=url; }); }
+function ambilPin(){ return document.getElementById('pin').value.trim(); }
+function simpanPin(p){ try{ localStorage.setItem('fsPin',p); }catch(e){} }
+function alamatApi(){ return document.getElementById('api').value.trim(); }
+async function panggil(isi){
+  var api=alamatApi();
+  if(!/^https:\/\/script\.google\.com\/.+\/exec/.test(api)) throw new Error('Alamat server belum benar. Tempel URL aplikasi web yang berakhiran /exec.');
+  var r;
+  try{ r=await fetch(api,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(isi),redirect:'follow'}); }
+  catch(e){ throw new Error('Tidak bisa menghubungi server. Periksa internet dan alamat server.'); }
+  var teks=await r.text();
+  try{ return JSON.parse(teks); }catch(e){ throw new Error('Jawaban server tidak terbaca. Pastikan penerapan aplikasi web diatur "Siapa saja" dan memakai versi terbaru.'); }
+}
+function kirim(p){ return panggil({aksi:'proses',p:p}); }
+function simpanAtur(){
+  try{ localStorage.setItem('fsApi',alamatApi()); localStorage.setItem('fsPin',ambilPin()); document.getElementById('infoAtur').textContent='Tersimpan di HP ini.'; }catch(e){ document.getElementById('infoAtur').textContent='Tidak bisa menyimpan di HP ini.'; }
+}
+async function tesSambungan(){
+  var info=document.getElementById('infoAtur'); info.style.color='#555'; info.textContent='Menguji...';
+  try{ var h=await panggil({aksi:'cekpin',pin:ambilPin()}); if(h.ok){ info.style.color='#2e7d32'; info.textContent='Sambungan dan kode akses benar.'; simpanAtur(); } else { info.style.color='#c62828'; info.textContent=h.pesan||'Gagal.'; } }
+  catch(e){ info.style.color='#c62828'; info.textContent=e.message; }
+}
+
+async function siapkan(f,idx){
+  var nama=f.name||('foto-'+Date.now()+'-'+idx+'.jpg'), low=nama.toLowerCase();
+  if(low.endsWith('.json')||f.type==='application/json'){ return {nama:nama, jsonText:await bacaTeks(f)}; }
+  if(low.endsWith('.pdf')||f.type==='application/pdf'){
+    if(f.size>15*1024*1024) throw new Error('PDF lebih dari 15 MB');
+    var du=await bacaDataUrl(f); return {nama:nama, mime:'application/pdf', b64:du.split(',')[1]};
+  }
+  if(low.endsWith('.heic')||low.endsWith('.heif')){ var dh=await bacaDataUrl(f); return {nama:nama, mime:'image/heic', b64:dh.split(',')[1]}; }
+  var url=await bacaDataUrl(f), im=await muatGambar(url);
+  var maks=1800, w=im.naturalWidth, h=im.naturalHeight, sk=Math.min(1,maks/Math.max(w,h));
+  var c=document.createElement('canvas'); c.width=Math.round(w*sk); c.height=Math.round(h*sk);
+  var ctx=c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height); ctx.drawImage(im,0,0,c.width,c.height);
+  return {nama:nama, mime:'image/jpeg', b64:c.toDataURL('image/jpeg',0.88).split(',')[1]};
+}
+
+function tanyaDuplikat(kotak,nama,h){
+  return new Promise(function(res){
+    var d=h.duplikat[0], k=d.kriteria;
+    function baris(ok,teks){ return '<li>'+(ok?'&#10003; ':'&#10007; ')+teks+'</li>'; }
+    var judul=k.sama?'PERINGATAN: form yang sama sudah pernah diunggah':'PERINGATAN: form ini sangat mirip dengan yang sudah ada';
+    kotak.className='item warn';
+    kotak.innerHTML='<b>'+esc(nama)+'</b><br><b style="color:#c62828">'+judul+'</b><br>Sama dengan <b>'+esc(d.id)+'</b>, diunggah '+esc(d.tglUnggah)
+      +'<ul class="krit">'+baris(k.spkLokasi,'No. SPK dan lokasi kerja sama')+baris(k.pekerjaan,'Pekerjaan sama')+baris(k.tanggal,'Tanggal sama')
+      +baris(k.urutanKode,'Urutan kode barang sama')+baris(k.urutanNamaQty,'Urutan nama barang dan qty sama')+'</ul>'
+      +'<span class="small">Baris cocok: '+k.cocokBaris+' dari '+k.totalBaris+'</span>'
+      +'<div class="aksi"><button class="merah" id="bt">Tolak</button><button class="lain" id="bl">Lanjutkan unggah</button></div>';
+    document.getElementById('bt').onclick=function(){res('tolak');};
+    document.getElementById('bl').onclick=function(){res('lanjut');};
+  });
+}
+
+async function jalankan(){
+  var pin=ambilPin();
+  if(!pin){ alert('Isi kode akses dulu.'); return; }
+  if(!terpilih.length){ alert('Ambil foto atau pilih file dulu.'); return; }
+  simpanPin(pin);
+  var tombol=document.getElementById('kirim'); tombol.disabled=true; tombol.textContent='Memproses...';
+  document.getElementById('log').innerHTML='';
+  var antrian=terpilih.slice(); var gagal=[];
+  for(var i=0;i<antrian.length;i++){
+    var f=antrian[i];
+    var kotak=tambah('warn','<b>'+esc(f.name||('foto '+(i+1)))+'</b><br><span class="small">Membaca ('+(i+1)+' dari '+antrian.length+')...</span>');
+    try{
+      var p=await siapkan(f,i); p.pin=pin;
+      var h=await kirim(p);
+      if(h.ok&&h.duplikat&&h.duplikat.length){
+        var pil=await tanyaDuplikat(kotak,p.nama,h);
+        if(pil!=='lanjut'){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br>Dibatalkan. Form tidak disimpan karena sudah pernah diunggah.'; continue; }
+        kotak.className='item warn'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br><span class="small">Melanjutkan penyimpanan...</span>';
+        h=await kirim(Object.assign({},p,{fase:'lanjut',token:h.token}));
+      }
+      if(!h.ok){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br>'+esc(h.pesan); gagal.push(f); continue; }
+      var t='<b>'+esc(p.nama)+'</b>', masalah=false;
+      h.hasil.forEach(function(x){ if(x.perluDicek>0||!x.jenis) masalah=true; t+='<hr style="border:0;border-top:1px solid #e3e7ef">'+htmlHasil(x); });
+      kotak.className='item '+(masalah?'warn':'ok');
+      kotak.innerHTML=t+'<div class="small" style="margin-top:6px">Data sudah tercatat di spreadsheet dengan status PERLU DICEK. Persetujuan dilakukan di tab FORM MASUK.</div>';
+    }catch(e){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(f.name||'file')+'</b><br>'+esc(e&&e.message?e.message:e); gagal.push(f); }
+  }
+  terpilih=gagal; gambarDaftar();
+  tombol.disabled=false; tombol.textContent='Kirim dan baca';
+}
+try{ var ta=localStorage.getItem('fsApi'), tp=localStorage.getItem('fsPin'); if(ta) document.getElementById('api').value=ta; if(tp) document.getElementById('pin').value=tp; if(ta&&tp) document.getElementById('kartuAtur').style.display='none'; }catch(e){}
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(function(){}); }
+</script>
+
+</body>
+</html>
