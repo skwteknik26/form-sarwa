@@ -137,6 +137,7 @@ async function tesSambungan(){
   catch(e){ info.style.color='#c62828'; info.textContent=e.message; }
 }
 
+
 async function siapkan(f,idx){
   var nama=f.name||('foto-'+Date.now()+'-'+idx+'.jpg'), low=nama.toLowerCase();
   if(low.endsWith('.json')||f.type==='application/json'){ return {nama:nama, jsonText:await bacaTeks(f)}; }
@@ -146,10 +147,10 @@ async function siapkan(f,idx){
   }
   if(low.endsWith('.heic')||low.endsWith('.heif')){ var dh=await bacaDataUrl(f); return {nama:nama, mime:'image/heic', b64:dh.split(',')[1]}; }
   var url=await bacaDataUrl(f), im=await muatGambar(url);
-  var maks=1800, w=im.naturalWidth, h=im.naturalHeight, sk=Math.min(1,maks/Math.max(w,h));
+  var maks=1600, w=im.naturalWidth, h=im.naturalHeight, sk=Math.min(1,maks/Math.max(w,h));
   var c=document.createElement('canvas'); c.width=Math.round(w*sk); c.height=Math.round(h*sk);
   var ctx=c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height); ctx.drawImage(im,0,0,c.width,c.height);
-  return {nama:nama, mime:'image/jpeg', b64:c.toDataURL('image/jpeg',0.88).split(',')[1]};
+  return {nama:nama, mime:'image/jpeg', b64:c.toDataURL('image/jpeg',0.85).split(',')[1]};
 }
 
 function tanyaDuplikat(kotak,nama,h){
@@ -162,10 +163,44 @@ function tanyaDuplikat(kotak,nama,h){
       +'<ul class="krit">'+baris(k.spkLokasi,'No. SPK dan lokasi kerja sama')+baris(k.pekerjaan,'Pekerjaan sama')+baris(k.tanggal,'Tanggal sama')
       +baris(k.urutanKode,'Urutan kode barang sama')+baris(k.urutanNamaQty,'Urutan nama barang dan qty sama')+'</ul>'
       +'<span class="small">Baris cocok: '+k.cocokBaris+' dari '+k.totalBaris+'</span>'
-      +'<div class="aksi"><button class="merah" id="bt">Tolak</button><button class="lain" id="bl">Lanjutkan unggah</button></div>';
-    document.getElementById('bt').onclick=function(){res('tolak');};
-    document.getElementById('bl').onclick=function(){res('lanjut');};
+      +'<div class="aksi"><button class="merah btT">Tolak</button><button class="lain btL">Lanjutkan unggah</button></div>';
+    kotak.querySelector('.btT').onclick=function(){res('tolak');};
+    kotak.querySelector('.btL').onclick=function(){res('lanjut');};
   });
+}
+
+function dtk(ms){ return (Math.round(ms/100)/10).toString().replace('.',','); }
+
+async function prosesSatu(f,i,total,pin){
+  var nama0=f.name||('foto '+(i+1));
+  var kotak=tambah('warn','<b>'+esc(nama0)+'</b><br><span class="small">Menyiapkan... <span class="jam">0</span> dtk</span>');
+  var mulai=Date.now();
+  var jam=setInterval(function(){ var e=kotak.querySelector('.jam'); if(e) e.textContent=Math.round((Date.now()-mulai)/1000); },1000);
+  try{
+    var p=await siapkan(f,i); p.pin=pin;
+    var tSiap=Date.now()-mulai;
+    var h=await kirim(p);
+    if(h.ok&&h.duplikat&&h.duplikat.length){
+      clearInterval(jam);
+      var pil=await tanyaDuplikat(kotak,p.nama,h);
+      if(pil!=='lanjut'){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br>Dibatalkan. Form tidak disimpan karena sudah pernah diunggah.'; return null; }
+      kotak.className='item warn'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br><span class="small">Melanjutkan penyimpanan...</span>';
+      h=await kirim(Object.assign({},p,{fase:'lanjut',token:h.token}));
+    }
+    clearInterval(jam);
+    if(!h.ok){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br>'+esc(h.pesan); return f; }
+    var t='<b>'+esc(p.nama)+'</b>', masalah=false;
+    h.hasil.forEach(function(x){ if(x.perluDicek>0||!x.jenis) masalah=true; t+='<hr style="border:0;border-top:1px solid #e3e7ef">'+htmlHasil(x); });
+    var w=h.waktu||{}, tot=Date.now()-mulai;
+    var rinci='Waktu: siapkan foto '+dtk(tSiap)+' dtk';
+    if(w.ai!==undefined) rinci+=', baca AI '+String(w.ai).replace('.',',')+' dtk';
+    if(w.cek!==undefined) rinci+=', cek ganda '+String(w.cek).replace('.',',')+' dtk';
+    if(w.simpan!==undefined) rinci+=', arsip dan simpan '+String(w.simpan).replace('.',',')+' dtk';
+    rinci+=', total '+dtk(tot)+' dtk.';
+    kotak.className='item '+(masalah?'warn':'ok');
+    kotak.innerHTML=t+'<div class="small" style="margin-top:6px">'+rinci+'<br>Data sudah tercatat di spreadsheet dengan status PERLU DICEK. Persetujuan dilakukan di tab FORM MASUK.</div>';
+    return null;
+  }catch(e){ clearInterval(jam); kotak.className='item err'; kotak.innerHTML='<b>'+esc(nama0)+'</b><br>'+esc(e&&e.message?e.message:e); return f; }
 }
 
 async function jalankan(){
@@ -175,31 +210,16 @@ async function jalankan(){
   simpanPin(pin);
   var tombol=document.getElementById('kirim'); tombol.disabled=true; tombol.textContent='Memproses...';
   document.getElementById('log').innerHTML='';
-  var antrian=terpilih.slice(); var gagal=[];
-  for(var i=0;i<antrian.length;i++){
-    var f=antrian[i];
-    var kotak=tambah('warn','<b>'+esc(f.name||('foto '+(i+1)))+'</b><br><span class="small">Membaca ('+(i+1)+' dari '+antrian.length+')...</span>');
-    try{
-      var p=await siapkan(f,i); p.pin=pin;
-      var h=await kirim(p);
-      if(h.ok&&h.duplikat&&h.duplikat.length){
-        var pil=await tanyaDuplikat(kotak,p.nama,h);
-        if(pil!=='lanjut'){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br>Dibatalkan. Form tidak disimpan karena sudah pernah diunggah.'; continue; }
-        kotak.className='item warn'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br><span class="small">Melanjutkan penyimpanan...</span>';
-        h=await kirim(Object.assign({},p,{fase:'lanjut',token:h.token}));
-      }
-      if(!h.ok){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(p.nama)+'</b><br>'+esc(h.pesan); gagal.push(f); continue; }
-      var t='<b>'+esc(p.nama)+'</b>', masalah=false;
-      h.hasil.forEach(function(x){ if(x.perluDicek>0||!x.jenis) masalah=true; t+='<hr style="border:0;border-top:1px solid #e3e7ef">'+htmlHasil(x); });
-      kotak.className='item '+(masalah?'warn':'ok');
-      kotak.innerHTML=t+'<div class="small" style="margin-top:6px">Data sudah tercatat di spreadsheet dengan status PERLU DICEK. Persetujuan dilakukan di tab FORM MASUK.</div>';
-    }catch(e){ kotak.className='item err'; kotak.innerHTML='<b>'+esc(f.name||'file')+'</b><br>'+esc(e&&e.message?e.message:e); gagal.push(f); }
-  }
+  var antrian=terpilih.slice(), gagal=[], berikut=0, pekerja=Math.min(2,antrian.length);
+  async function jalur(){ while(berikut<antrian.length){ var i=berikut++; var r=await prosesSatu(antrian[i],i,antrian.length,pin); if(r) gagal.push(r); } }
+  var jalurJalur=[]; for(var k=0;k<pekerja;k++) jalurJalur.push(jalur());
+  await Promise.all(jalurJalur);
   terpilih=gagal; gambarDaftar();
   tombol.disabled=false; tombol.textContent='Kirim dan baca';
 }
 try{ var ta=localStorage.getItem('fsApi'), tp=localStorage.getItem('fsPin'); if(ta) document.getElementById('api').value=ta; if(tp) document.getElementById('pin').value=tp; if(ta&&tp) document.getElementById('kartuAtur').style.display='none'; }catch(e){}
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(function(){}); }
+
 </script>
 
 </body>
